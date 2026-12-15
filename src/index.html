@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bollwerk</title>
+<style>
+  :root {
+    --amber: #ffb347;
+    --amber-dim: rgba(255, 179, 71, 0.55);
+    --red: #ff4b3a;
+    --panel: rgba(12, 15, 13, 0.6);
+    --font: "Bahnschrift", "DIN Alternate", "Barlow Condensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #f3e6d0; font-family: var(--font); user-select: none; }
+  #game canvas { display: block; }
+  body.free-aim #game canvas { cursor: none; }
+  .hidden { display: none !important; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; }
+  .label { font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--amber-dim); }
+  .panel { background: var(--panel); border: 1px solid rgba(255, 179, 71, 0.25); border-radius: 3px; padding: 10px 14px; backdrop-filter: blur(2px); }
+
+  #aim { position: absolute; width: 0; height: 0; }
+  #crosshair span { position: absolute; background: rgba(255, 236, 200, 0.9); box-shadow: 0 0 2px #000; }
+  #crosshair span:nth-child(1) { width: 2px; height: 10px; left: -1px; top: -17px; }
+  #crosshair span:nth-child(2) { width: 2px; height: 10px; left: -1px; top: 7px; }
+  #crosshair span:nth-child(3) { width: 10px; height: 2px; left: -17px; top: -1px; }
+  #crosshair span:nth-child(4) { width: 10px; height: 2px; left: 7px; top: -1px; }
+  #crosshair::after { content: ""; position: absolute; width: 3px; height: 3px; left: -1.5px; top: -1.5px; background: var(--amber); border-radius: 50%; }
+
+  #hitmarker { position: absolute; left: -12px; top: -12px; width: 24px; height: 24px; opacity: 0; }
+  #hitmarker::before, #hitmarker::after { content: ""; position: absolute; left: 11px; top: 0; width: 2px; height: 24px; background: #fff;
+    clip-path: polygon(0 0, 100% 0, 100% 35%, 0 35%, 0 65%, 100% 65%, 100% 100%, 0 100%); }
+  #hitmarker::before { transform: rotate(45deg); }
+  #hitmarker::after { transform: rotate(-45deg); }
+  #hitmarker.show { animation: hit 0.18s ease-out; }
+  #hitmarker.kill::before, #hitmarker.kill::after { background: var(--red); }
+  #hitmarker.kill { animation: hit 0.35s ease-out; }
+  @keyframes hit { from { opacity: 1; transform: scale(1.25); } to { opacity: 0; transform: scale(1); } }
+
+  #popups { position: absolute; left: 0; top: 0; }
+  .popup { position: absolute; left: 22px; top: -30px; font-weight: 700; font-size: 17px; color: var(--amber); white-space: nowrap;
+    text-shadow: 0 1px 3px #000; animation: popup 0.9s ease-out forwards; }
+  @keyframes popup { from { opacity: 1; transform: translate(0, 0); } to { opacity: 0; transform: translate(var(--dx), -40px); } }
+
+  #stats { position: absolute; left: 20px; top: 20px; display: flex; gap: 22px; }
+  #stats .value { font-size: 28px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+
+  #radar { position: absolute; right: 20px; top: 20px; width: 190px; height: 190px; border-radius: 50%; border: 1px solid rgba(255, 179, 71, 0.35); }
+  #killfeed { position: absolute; right: 20px; top: 222px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  .feed-item { background: var(--panel); padding: 4px 10px; border-left: 3px solid var(--amber); font-size: 14px; transition: opacity 0.8s; }
+  .feed-item b { color: var(--amber); margin-left: 10px; }
+  .feed-item.fade { opacity: 0; }
+
+  #health { position: absolute; left: 20px; bottom: 20px; width: 280px; }
+  .bar { height: 8px; background: rgba(255, 255, 255, 0.1); margin-top: 6px; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--amber); transition: width 0.15s; }
+  #hp-bar.low { background: var(--red); }
+  #hp-row { display: flex; justify-content: space-between; align-items: baseline; }
+  #hp-text { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  #ammo-panel { position: absolute; right: 20px; bottom: 20px; width: 260px; text-align: right; }
+  #ammo-row { display: flex; justify-content: flex-end; align-items: baseline; gap: 8px; }
+  #ammo { font-size: 46px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  #ammo-panel .reserve { font-size: 22px; color: var(--amber-dim); }
+  #ammo-panel.low #ammo { color: var(--red); }
+  #ammo-panel.reloading #ammo { opacity: 0.35; }
+  #ammo-panel.reloading #ammo-bar { background: #9ad1ff; transition: none; }
+  #heat { height: 4px; margin-top: 4px; }
+  #heat-bar { background: linear-gradient(90deg, #ff9a3c, #ff3a1a) !important; }
+  #reload-hint { height: 18px; margin-top: 6px; font-size: 14px; letter-spacing: 0.1em; color: var(--amber); }
+  #ammo-panel.low #reload-hint { animation: blink 0.8s infinite; }
+  @keyframes blink { 50% { opacity: 0.3; } }
+
+  #banner { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity 0.5s; }
+  #banner.show { opacity: 1; }
+  #banner-title { font-size: 54px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; text-shadow: 0 2px 12px rgba(0,0,0,0.7); }
+  #banner-sub { font-size: 17px; color: var(--amber); letter-spacing: 0.06em; text-shadow: 0 1px 4px #000; }
+
+  #vignette { position: absolute; inset: 0; opacity: 0;
+    background: radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(170, 10, 0, 0.75) 100%); }
+  #hud.critical #vignette { animation: pulse 1.1s infinite; }
+  @keyframes pulse { 50% { opacity: 0.7; } }
+  #indicators { position: absolute; left: 50%; top: 50%; }
+  .indicator { position: absolute; left: -40px; top: -40px; width: 80px; height: 80px; animation: fadeout 1.3s forwards; }
+  .indicator::before { content: ""; position: absolute; left: 10px; top: -190px; width: 60px; height: 22px;
+    background: radial-gradient(ellipse at 50% 100%, rgba(255, 40, 20, 0.95), rgba(255, 40, 20, 0) 70%); }
+  @keyframes fadeout { to { opacity: 0; } }
+  #mute { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); color: var(--amber-dim); font-size: 13px; letter-spacing: 0.1em; }
+
+  /* ---------- Bildschirme ---------- */
+  .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at center, rgba(10, 8, 6, 0.35), rgba(10, 8, 6, 0.85)); }
+  .card { width: min(560px, 92vw); text-align: center; }
+  h1 { margin: 0; font-size: clamp(56px, 11vw, 104px); letter-spacing: 0.16em; line-height: 1; color: #f6e7cc;
+    text-shadow: 0 4px 30px rgba(255, 140, 40, 0.35); }
+  .tagline { margin: 8px 0 30px; color: var(--amber); letter-spacing: 0.3em; text-transform: uppercase; font-size: 14px; }
+  .controls { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; text-align: left; margin: 0 auto 24px; width: fit-content; font-size: 15px; }
+  .controls kbd { font-family: var(--font); background: rgba(255, 179, 71, 0.12); border: 1px solid rgba(255, 179, 71, 0.4);
+    border-radius: 3px; padding: 1px 8px; color: var(--amber); white-space: nowrap; }
+  .controls span { color: #e5d6bc; }
+  button { font-family: var(--font); font-size: 20px; letter-spacing: 0.2em; text-transform: uppercase; color: #1a1208; background: var(--amber);
+    border: 0; padding: 14px 46px; cursor: pointer; border-radius: 2px; box-shadow: 0 0 30px rgba(255, 160, 50, 0.35); }
+  button:hover { background: #ffc66e; }
+  .setting { margin: 0 auto 26px; display: flex; gap: 12px; align-items: center; justify-content: center; font-size: 14px; color: #d8c8ad; }
+  .setting input { accent-color: var(--amber); width: 160px; }
+  .best { margin-top: 18px; color: var(--amber-dim); font-size: 14px; letter-spacing: 0.1em; min-height: 18px; }
+  .results { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 26px 0 30px; }
+  .results .value { font-size: 34px; font-weight: 700; }
+  #pause { cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+
+<div id="hud" class="hidden">
+  <div id="vignette"></div>
+  <div id="indicators"></div>
+  <div id="aim">
+    <div id="crosshair"><span></span><span></span><span></span><span></span></div>
+    <div id="hitmarker"></div>
+    <div id="popups"></div>
+  </div>
+  <div id="stats" class="panel">
+    <div><div class="label">Punkte</div><div class="value" id="score">0</div></div>
+    <div><div class="label">Welle</div><div class="value" id="wave">0</div></div>
+    <div><div class="label">Abschüsse</div><div class="value" id="kills">0</div></div>
+  </div>
+  <canvas id="radar" width="380" height="380"></canvas>
+  <div id="killfeed"></div>
+  <div id="banner"><div id="banner-title"></div><div id="banner-sub"></div></div>
+  <div id="health" class="panel">
+    <div id="hp-row"><span class="label">Panzerung</span><span id="hp-text">100</span></div>
+    <div class="bar"><div id="hp-bar" style="width:100%"></div></div>
+  </div>
+  <div id="ammo-panel" class="panel">
+    <div class="label">Schweres MG</div>
+    <div id="ammo-row"><span id="ammo">150</span><span class="reserve">/ ∞</span></div>
+    <div class="bar"><div id="ammo-bar" style="width:100%"></div></div>
+    <div class="bar" id="heat"><div id="heat-bar" style="width:0%"></div></div>
+    <div id="reload-hint"></div>
+  </div>
+  <div id="mute"></div>
+</div>
+
+<div id="menu" class="overlay">
+  <div class="card">
+    <h1>BOLLWERK</h1>
+    <p class="tagline">Ein Turm · Ein MG · Halte die Stellung</p>
+    <div class="controls">
+      <kbd>Maus</kbd><span>Drehen und zielen</span>
+      <kbd>Linke Maustaste</kbd><span>Feuer (Leertaste geht auch)</span>
+      <kbd>R</kbd><span>Nachladen – Munition ist unendlich, der Gurt nicht</span>
+      <kbd>A / D</kbd><span>Drehen mit der Tastatur</span>
+      <kbd>Esc</kbd><span>Pause</span>
+      <kbd>M</kbd><span>Ton an / aus</span>
+    </div>
+    <div class="setting">
+      <label for="sens">Mausempfindlichkeit</label>
+      <input type="range" id="sens" min="0.3" max="3" step="0.1">
+      <span id="sens-value">1.0</span>
+    </div>
+    <button id="start">Feuer frei</button>
+    <div class="best" id="menu-best"></div>
+  </div>
+</div>
+
+<div id="pause" class="overlay hidden">
+  <div class="card">
+    <h1 style="font-size:64px">PAUSE</h1>
+    <p class="tagline">Klicken, um weiterzuspielen</p>
+  </div>
+</div>
+
+<div id="gameover" class="overlay hidden">
+  <div class="card">
+    <h1 style="font-size:clamp(44px, 8vw, 76px)">TURM GEFALLEN</h1>
+    <div class="results">
+      <div><div class="label">Punkte</div><div class="value" id="go-score">0</div></div>
+      <div><div class="label">Welle</div><div class="value" id="go-wave">0</div></div>
+      <div><div class="label">Abschüsse</div><div class="value" id="go-kills">0</div></div>
+    </div>
+    <button id="again">Nochmal</button>
+    <div class="best">Rekord: <span id="go-best">0</span> Punkte</div>
+  </div>
+</div>
+
+<!--SCRIPT-->
+</body>
+</html>
