@@ -43,7 +43,9 @@ Kann der Browser die Maus nicht fangen (zum Beispiel wenn das Spiel in einer and
 
 ## Spielen
 
-`dist/bollwerk.html` ist das fertige Spiel in **einer einzigen Datei**. Doppelklick genügt, es braucht weder Server noch Internet. Getestet mit Chrome/Chromium, sollte in jedem aktuellen Browser mit WebGL laufen.
+**Online:** https://m0nkeynaut.github.io/bollwerk/ (im Browser öffnen, fertig).
+
+**Offline:** `dist/bollwerk.html` ist das fertige Spiel in **einer einzigen Datei**. Doppelklick genügt, es braucht weder Server noch Internet. Getestet mit Chrome/Chromium, sollte in jedem aktuellen Browser mit WebGL laufen.
 
 ## Wie es funktioniert
 
@@ -64,7 +66,7 @@ Kann der Browser die Maus nicht fangen (zum Beispiel wenn das Spiel in einer and
 | `src/audio.js` | Erzeugte Geräusche (Web Audio) |
 | `src/hud.js` | Anzeigen, Radar, Zielmarkierungen, Zielfernrohr |
 | `src/index.html` | Oberfläche und Stil |
-| `build.mjs` | Baut `dist/bollwerk.html` |
+| `build.mjs` | Baut `dist/bollwerk.html` und `docs/index.html` (für GitHub Pages) |
 
 Zum Testen lässt sich `bollwerk.html?debug` öffnen, dann liegt in der Browser-Konsole das Objekt `bollwerk` mit den Spielinterna.
 
