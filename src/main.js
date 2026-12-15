@@ -8,6 +8,7 @@ import { Gatling } from './weapon.js';
 import { createEnemy, Projectile } from './enemies.js';
 import { Specials, SPECIALS, raySphere } from './specials.js';
 import { UpgradePicker, computeMods } from './upgrades.js';
+import { loadModels } from './models.js';
 
 // ---------------------------------------------------------------------------
 // Einstellungen
@@ -642,3 +643,16 @@ updateBestOnMenu();
 hud.setAimPosition(innerWidth / 2, innerHeight / 2);
 showScreen('menu');
 requestAnimationFrame(frame);
+
+// Modelle entpacken; bis dahin ist der Startknopf gesperrt.
+// Klappt es nicht, läuft das Spiel mit den einfachen Formen weiter.
+const startButton = document.getElementById('start');
+startButton.disabled = true;
+startButton.textContent = 'Lade Modelle …';
+loadModels()
+  .then(() => gun.useModel())
+  .catch(err => console.error('Modelle konnten nicht geladen werden:', err))
+  .finally(() => {
+    startButton.disabled = false;
+    startButton.textContent = 'Feuer frei';
+  });

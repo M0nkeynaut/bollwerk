@@ -3,6 +3,7 @@
 // Treffer werden über unsichtbare Kugeln ("spheres") geprüft, nicht über die Modelle selbst.
 import * as THREE from 'three';
 import { heightAt } from './world.js';
+import { createModel } from './models.js';
 
 // ---------------------------------------------------------------------------
 // Hilfsfunktionen
@@ -105,8 +106,27 @@ class Enemy {
     if (this.fire) this.fire.life = Math.min(this.fire.life, 0);
   }
 
+  // Meshy-Modell einsetzen. Die einfachen Formen bleiben unsichtbar erhalten,
+  // weil die Logik sie für Mündungs- und Drehpunkte braucht. keep: Teile, die sichtbar bleiben.
+  useModel(keep = []) {
+    this.model = createModel(this.kind);
+    if (!this.model) return;
+    for (const child of [...this.mesh.children]) if (!keep.includes(child)) child.visible = false;
+    this.mesh.add(this.model.object);
+  }
+
+  // Ausgebrannt: einfache Formen schwarz, Meshy-Modell stark abgedunkelt (Textur bleibt erkennbar)
   charMesh() {
-    this.mesh.traverse(o => { if (o.isMesh) o.material = MAT.char; });
+    this.mesh.traverse(o => {
+      if (!o.isMesh) return;
+      if (o.material?.map) {
+        o.material = o.material.clone();
+        o.material.color.setRGB(0.18, 0.16, 0.15);
+        o.material.roughness = 1;
+      } else {
+        o.material = MAT.char;
+      }
+    });
   }
 
   turnTowards(yaw, rate, dt) {
@@ -169,12 +189,15 @@ export class Soldier extends Enemy {
     part(g, GEO.box, MAT.olive, [0.13, 0.5, 0.13], [0.27, 1.3, 0.16], [-1.1, 0, -0.25]);
 
     this.rpg = Math.random() < game.rpgChance();
+    const weapon = [];
     if (this.rpg) {
-      part(g, GEO.cyl, MAT.oliveDark, [0.09, 1.2, 0.09], [0.22, 1.62, 0.1], [Math.PI / 2, 0, 0]);
-      part(g, GEO.cone, MAT.olive, [0.13, 0.35, 0.13], [0.22, 1.62, 0.85], [Math.PI / 2, 0, 0]);
+      weapon.push(part(g, GEO.cyl, MAT.oliveDark, [0.09, 1.2, 0.09], [0.22, 1.62, 0.1], [Math.PI / 2, 0, 0]));
+      weapon.push(part(g, GEO.cone, MAT.olive, [0.13, 0.35, 0.13], [0.22, 1.62, 0.85], [Math.PI / 2, 0, 0]));
     } else {
-      part(g, GEO.box, MAT.metal, [0.07, 0.1, 0.85], [0.06, 1.32, 0.5]);
+      weapon.push(part(g, GEO.box, MAT.metal, [0.07, 0.1, 0.85], [0.1, 1.2, 0.4]));
     }
+    this.useModel(weapon);
+    if (this.model?.action) this.model.action.time = Math.random() * this.model.action.getClip().duration;
 
     g.position.set(x, heightAt(x, z), z);
     g.rotation.y = yawToTower(x, z);
@@ -205,6 +228,7 @@ export class Soldier extends Enemy {
       const swing = Math.sin(this.phase) * 0.6;
       this.legs[0].rotation.x = swing;
       this.legs[1].rotation.x = -swing;
+      this.model?.mixer?.update(dt * this.speed / 3.6);
     } else {
       this.legs[0].rotation.x = this.legs[1].rotation.x = 0;
       this.fireTimer -= dt;
@@ -217,7 +241,7 @@ export class Soldier extends Enemy {
           this.fireTimer = rnd(2, 4.5);
         }
       }
-      this.updateBurst(dt, () => this.worldPoint(0.06, 1.32, 0.95), 0.09, 1.5);
+      this.updateBurst(dt, () => this.worldPoint(0.1, 1.2, 0.85), 0.09, 1.5);
     }
     p.y = heightAt(p.x, p.z);
   }
@@ -257,6 +281,7 @@ export class Jeep extends Enemy {
     part(this.turret, GEO.box, MAT.skin, [0.22, 0.24, 0.22], [0, 0.3, -0.5]);
     part(this.turret, GEO.box, MAT.oliveDark, [0.32, 0.13, 0.34], [0, 0.45, -0.5]);
 
+    this.useModel();
     g.position.set(x, heightAt(x, z), z);
     g.rotation.y = yawToTower(x, z);
     this.speed = rnd(15, 19);
@@ -316,6 +341,7 @@ export class Truck extends Enemy {
     for (const wz of [2.4, -0.7, -2.2]) for (const wx of [-1.05, 1.05]) {
       this.wheels.push(part(g, GEO.wheel, MAT.tire, [0.35, 0.55, 0.55], [wx, 0.55, wz]));
     }
+    this.useModel();
     g.position.set(x, heightAt(x, z), z);
     g.rotation.y = yawToTower(x, z);
     this.state = 'approach';
@@ -392,6 +418,7 @@ export class Tank extends Enemy {
     part(this.barrel, GEO.cyl, MAT.oliveDark, [0.14, 4.3, 0.14], [0, 0, 2.15], [Math.PI / 2, 0, 0]);
     part(this.barrel, GEO.cyl, MAT.metal, [0.21, 0.4, 0.21], [0, 0, 4.3], [Math.PI / 2, 0, 0]);
 
+    this.useModel();
     g.position.set(x, heightAt(x, z), z);
     g.rotation.y = yawToTower(x, z);
     this.speed = 3.6;
@@ -465,6 +492,7 @@ export class Heli extends Enemy {
     g.add(this.tailRotor);
     part(this.tailRotor, GEO.box, MAT.metal, [0.04, 2.0, 0.2], [0, 0, 0]);
 
+    this.useModel();
     this.alt = rnd(35, 55);
     g.position.set(x, heightAt(x, z) + this.alt, z);
     g.rotation.y = yawToTower(x, z);
@@ -485,6 +513,7 @@ export class Heli extends Enemy {
     const p = this.pos;
     this.rotor.rotation.y += (this.alive ? 32 : 10) * dt;
     this.tailRotor.rotation.x += 40 * dt;
+    this.model?.spin('rotor', (this.alive ? 32 : 10) * dt);
     if (!this.alive) return this.updateFalling(dt);
 
     const d = this.distance();
@@ -581,6 +610,7 @@ export class Plane extends Enemy {
     part(g, GEO.cyl, MAT.metal, [0.2, 1.6, 0.2], [2.5, -0.4, 0.4], [Math.PI / 2, 0, 0]);
     part(g, GEO.cyl, MAT.glow, [0.55, 0.1, 0.55], [0, 0, -4.55], [Math.PI / 2, 0, 0]);
 
+    this.useModel();
     this.speed = 95;
     this.passes = 0;
     this.dir = new THREE.Vector3();

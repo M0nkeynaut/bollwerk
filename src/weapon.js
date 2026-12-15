@@ -1,6 +1,7 @@
 // Die Gatling: sechs rotierende Läufe, die erst hochdrehen müssen.
 // Modell vor der Kamera, Feuern, Rückstoss, Hitze, Mündungsfeuer, Nachladen.
 import * as THREE from 'three';
+import { createModel } from './models.js';
 
 const BASE = {
   magSize: 300,      // Schuss pro Gurt
@@ -36,6 +37,27 @@ export class Gatling {
     fill.position.set(0.5, 0.7, 0.2);
     camera.add(fill);
     this.reset();
+  }
+
+  // Meshy-Modell statt der einfachen Formen. Mündung, Auswurf und Mündungsfeuer bleiben.
+  useModel() {
+    const model = createModel('gatling');
+    if (!model) return;
+    const keep = [this.muzzle, this.ejector];
+    for (const child of this.model.children) if (!keep.includes(child)) child.visible = false;
+    // Modell ist um seine Mitte zentriert: so weit nach vorne schieben, dass die Laufspitze an der Mündung liegt
+    model.object.position.set(0.2, -0.32, -1.15);
+    this.muzzle.position.set(0.2, -0.32, -2.05);
+    this.ejector.position.set(0.35, -0.3, -0.9);
+    this.model.add(model.object);
+    this.meshyModel = model;
+    // Läufe bekommen eigenes Material, damit nur sie bei Hitze glühen
+    this.heatMats = [];
+    model.object.getObjectByName('barrels')?.traverse(o => {
+      if (!o.isMesh) return;
+      o.material = o.material.clone();
+      this.heatMats.push(o.material);
+    });
   }
 
   // Werte aus den Upgrades übernehmen
@@ -169,6 +191,7 @@ export class Gatling {
     const wantSpin = triggerHeld && !this.reloading;
     this.spin = wantSpin ? Math.min(1, this.spin + dt * this.spinUp) : Math.max(0, this.spin - dt * 0.7);
     this.barrels.rotation.z += this.spin * 40 * dt;
+    this.meshyModel?.spin('barrels', this.spin * 40 * dt);
     this.audio.setMotor(this.spin);
 
     this.cooldown -= dt;
@@ -194,6 +217,7 @@ export class Gatling {
     this.heat = Math.max(0, this.heat - dt * 0.3);
     const h = this.heat * this.heat;
     this.barrelMat.emissive.setRGB(h * 1.6, h * 0.35, 0);
+    for (const m of this.heatMats || []) m.emissive.setRGB(h * 1.2, h * 0.25, 0);
     this.animate(dt);
   }
 

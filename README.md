@@ -49,7 +49,10 @@ Kann der Browser die Maus nicht fangen (zum Beispiel wenn das Spiel in einer and
 
 ## Wie es funktioniert
 
-- Grafik mit [Three.js](https://threejs.org) (WebGL). Alle Modelle bestehen aus einfachen Körpern, die im Code zusammengesetzt werden.
+- Grafik mit [Three.js](https://threejs.org) (WebGL).
+- Die 3D-Modelle (Panzer, Hubschrauber, Jeep, Lastwagen, Kampfjet, Soldat, Gatling) wurden mit [Meshy](https://www.meshy.ai) per KI erzeugt, der Soldat samt Laufanimation. Mit gltf-transform sind sie komprimiert (Meshopt, WebP-Texturen) und zusammen rund 800 KB gross. Sie stecken direkt in der HTML-Datei, es wird nichts nachgeladen.
+- Beim Start werden die Modelle ausgerichtet und skaliert. Der Hauptrotor des Hubschraubers und die Läufe der Gatling werden dabei automatisch aus dem Modell herausgetrennt, damit sie sich drehen können.
+- Lädt ein Modell nicht, spielt das Spiel mit den einfachen Ersatzformen aus dem Code weiter.
 - Treffer werden nicht über die Modelle geprüft, sondern über unsichtbare Kugeln um jeden Gegner. Das ist schnell und fühlt sich fair an.
 - Gezielt wird über die Bildmitte: Die Kugel fliegt vom Auge aus, die Leuchtspur startet sichtbar an der Mündung.
 - Beim Bauen packt esbuild Three.js und den Spielcode zusammen und schreibt alles in die HTML-Datei.
@@ -61,6 +64,8 @@ Kann der Browser die Maus nicht fangen (zum Beispiel wenn das Spiel in einer and
 | `src/specials.js` | Spezialwaffen: Panzerfaust, Lenkrakete, Artillerie |
 | `src/upgrades.js` | Upgrade-Karten, ihre Wirkung und die Auswahl |
 | `src/enemies.js` | Alle Gegnertypen und ihre Geschosse |
+| `src/models.js` | Lädt die Meshy-Modelle, richtet sie aus, trennt bewegliche Teile ab |
+| `models/*.glb` | Die komprimierten 3D-Modelle |
 | `src/effects.js` | Partikel, Leuchtspuren, Explosionen, Trümmer, Hülsen |
 | `src/world.js` | Gelände, Himmel, Licht, Turm, Dekoration |
 | `src/audio.js` | Erzeugte Geräusche (Web Audio) |
@@ -102,4 +107,4 @@ Danach ist das Spiel unter `http://<IP-des-Containers>/` erreichbar. Hinweis: De
 
 ## Lizenz der Bibliotheken
 
-Three.js steht unter der MIT-Lizenz.
+Three.js steht unter der MIT-Lizenz. Die 3D-Modelle wurden mit Meshy erzeugt.

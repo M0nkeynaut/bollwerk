@@ -11,6 +11,7 @@ const result = await build({
   target: 'es2020',
   write: false,
   legalComments: 'none',
+  loader: { '.glb': 'binary' }, // Modelle als Bytes direkt in die Datei
 });
 
 const js = result.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
