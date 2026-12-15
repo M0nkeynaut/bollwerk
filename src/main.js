@@ -1,17 +1,20 @@
-// BOLLWERK – Hauptprogramm: Spielschleife, Eingabe, Wellen, Trefferprüfung.
+// BOLLWERK – Hauptprogramm: Spielschleife, Eingabe, Wellen, Trefferprüfung, Upgrades.
 import * as THREE from 'three';
 import { createWorld, heightAt, EYE_HEIGHT } from './world.js';
 import { Effects } from './effects.js';
 import { GameAudio } from './audio.js';
 import { Hud } from './hud.js';
-import { HeavyMG } from './weapon.js';
+import { Gatling } from './weapon.js';
 import { createEnemy, Projectile } from './enemies.js';
+import { Specials, SPECIALS, raySphere } from './specials.js';
+import { UpgradePicker, computeMods } from './upgrades.js';
 
 // ---------------------------------------------------------------------------
 // Einstellungen
 // ---------------------------------------------------------------------------
-const BULLET_DAMAGE = 25;
+const BULLET_DAMAGE = 14;
 const MAX_RANGE = 1200;
+const BASE_FOV = 72;
 const PITCH_MIN = -0.33, PITCH_MAX = 1.25;
 const BASE_SENS = 0.0021;
 const MAX_ALIVE = 45;
@@ -35,7 +38,7 @@ document.getElementById('game').appendChild(renderer.domElement);
 const canvas = renderer.domElement;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.05, 3000);
+const camera = new THREE.PerspectiveCamera(BASE_FOV, innerWidth / innerHeight, 0.05, 3000);
 camera.rotation.order = 'YXZ';
 camera.position.set(0, EYE_HEIGHT, 0);
 scene.add(camera);
@@ -44,7 +47,7 @@ createWorld(scene);
 const effects = new Effects(scene);
 const audio = new GameAudio();
 const hud = new Hud();
-const gun = new HeavyMG(camera, effects, audio);
+const gun = new Gatling(camera, effects, audio);
 effects.setViewport(innerHeight, camera.fov);
 
 const TARGET = new THREE.Vector3(0, EYE_HEIGHT - 0.6, 0); // worauf die Gegner zielen
@@ -52,19 +55,21 @@ const TARGET = new THREE.Vector3(0, EYE_HEIGHT - 0.6, 0); // worauf die Gegner z
 // ---------------------------------------------------------------------------
 // Zustand
 // ---------------------------------------------------------------------------
-const view = { yaw: 0, pitch: 0.03 };
+const view = { yaw: 0, pitch: 0.03, zoom: 0 }; // zoom: 0 = normal, 1 = ganz gezoomt
 const input = {
-  fire: false, keys: new Set(),
+  fire: false, zoom: false, keys: new Set(),
   locked: false, everLocked: false, freeAim: false,
   cursor: { x: innerWidth / 2, y: innerHeight / 2 }, cursorInside: false,
 };
 let sensitivity = Number(storage.get('bollwerk.sens', '1')) || 1;
 
 const state = {
-  mode: 'menu', // menu | playing | paused | over
+  mode: 'menu', // menu | playing | paused | upgrade | over
   time: 0, hp: 100, lastHurt: -99,
   score: 0, kills: 0, wave: 0,
   queue: [], spawnTimer: 0, waveBreak: 0,
+  levels: {},             // Upgrade-Stufen
+  mods: computeMods({}),  // daraus berechnete Werte
 };
 let enemies = [];
 let projectiles = [];
@@ -77,6 +82,20 @@ const game = {
   launch: (kind, from) => projectiles.push(new Projectile(game, kind, from)),
   enemyFire, explodeAt,
 };
+
+const specials = new Specials({
+  scene, effects, audio, camera,
+  getEnemies: () => enemies,
+  explodeAt, onKill, rayGround,
+  message: text => hud.message(text),
+});
+
+const picker = new UpgradePicker(choice => {
+  applyUpgrade(choice.id);
+  state.mode = 'playing';
+  state.waveBreak = 3;
+  requestLock();
+});
 
 // ---------------------------------------------------------------------------
 // Kampf
@@ -98,17 +117,18 @@ function enemyFire(from, accuracy, damage) {
   if (hit) hurtPlayer(damage, from);
 }
 
-function explodeAt(pos, size, { playerDamage = 0, playerRadius = 0, credit = false } = {}) {
+// air: true lässt die Druckwelle auch Luftziele treffen (eigene Raketen)
+function explodeAt(pos, size, { playerDamage = 0, playerRadius = 0, credit = false, air = false } = {}) {
   effects.explosion(pos, size);
   const dist = pos.distanceTo(camera.position);
   audio.explosion(dist, size);
   effects.addTrauma(THREE.MathUtils.clamp(size * 14 / (dist + 8), 0, 0.85));
   if (playerDamage && dist < playerRadius) hurtPlayer(playerDamage * (1 - dist / playerRadius), pos);
 
-  // Druckwelle trifft Bodentruppen und Fahrzeuge in der Nähe
+  // Druckwelle trifft Gegner in der Nähe
   const radius = 6 * size;
   for (const e of enemies) {
-    if (!e.alive || e.air) continue;
+    if (!e.alive || (e.air && !air)) continue;
     const d = e.pos.distanceTo(pos);
     if (d < radius && e.damage(160 * size * (1 - d / radius)) && credit) onKill(e);
   }
@@ -116,6 +136,7 @@ function explodeAt(pos, size, { playerDamage = 0, playerRadius = 0, credit = fal
 
 function hurtPlayer(amount, fromPos) {
   if (state.mode !== 'playing' || amount <= 0) return;
+  amount *= state.mods.damageTaken;
   state.hp -= amount;
   state.lastHurt = state.time;
   const rel = fromPos.clone().sub(camera.position);
@@ -133,24 +154,13 @@ function onKill(e) {
   if (e.kind !== 'soldier') hud.killfeed(`${e.name} zerstört`, e.score);
 }
 
-// Abstand entlang eines Strahls bis zu einer Kugel (oder -1)
-function raySphere(o, d, c, r) {
-  const ox = c.x - o.x, oy = c.y - o.y, oz = c.z - o.z;
-  const tca = ox * d.x + oy * d.y + oz * d.z;
-  if (tca < 0) return -1;
-  const d2 = ox * ox + oy * oy + oz * oz - tca * tca;
-  if (d2 > r * r) return -1;
-  return tca - Math.sqrt(r * r - d2);
-}
-
 // Wo trifft der Strahl das Gelände? Schrittweise abtasten, dann verfeinern.
 function rayGround(o, d, maxT) {
   if (d.y >= 0.05) return null;
   let prev = 0, t = 0;
   while (t < maxT) {
     t = Math.min(maxT, t + (t < 80 ? 1.5 : 4));
-    const y = o.y + d.y * t;
-    if (y < heightAt(o.x + d.x * t, o.z + d.z * t)) {
+    if (o.y + d.y * t < heightAt(o.x + d.x * t, o.z + d.z * t)) {
       let lo = prev, hi = t;
       for (let i = 0; i < 8; i++) {
         const mid = (lo + hi) / 2;
@@ -159,46 +169,79 @@ function rayGround(o, d, maxT) {
       return hi;
     }
     prev = t;
-    if (t >= maxT) break;
   }
   return null;
 }
 
-// Ein Schuss des Spielers. Getroffen wird, was in der Mitte des Fadenkreuzes liegt.
-function fireBullet(muzzle, dir, shotNumber) {
-  const origin = camera.position;
-  let best = MAX_RANGE, hitEnemy = null, hitProj = null;
+// Was liegt in Richtung dir? Liefert Abstand und getroffenes Ziel.
+function traceRay(origin, dir) {
+  let best = MAX_RANGE, enemy = null, proj = null;
   for (const e of enemies) {
     if (!e.alive) continue;
     for (const s of e.spheres) {
       const t = raySphere(origin, dir, s.world, s.r);
-      if (t > 0 && t < best) { best = t; hitEnemy = e; }
+      if (t > 0 && t < best) { best = t; enemy = e; }
     }
   }
   for (const p of projectiles) {
     if (!p.shootable || p.dead) continue;
     const t = raySphere(origin, dir, p.pos, 1.4);
-    if (t > 0 && t < best) { best = t; hitProj = p; hitEnemy = null; }
+    if (t > 0 && t < best) { best = t; proj = p; enemy = null; }
   }
-  const groundT = rayGround(origin, dir, best);
-  const point = origin.clone().addScaledVector(dir, groundT ?? best);
+  const ground = rayGround(origin, dir, best);
+  if (ground !== null) return { t: ground, ground: true };
+  if (enemy) return { t: best, enemy };
+  if (proj) return { t: best, proj };
+  return { t: best, sky: true };
+}
 
-  if (groundT !== null) {
+// Ein Schuss des Spielers. Getroffen wird, was in der Mitte des Fadenkreuzes liegt.
+function fireBullet(muzzle, dir, shotNumber) {
+  const hit = traceRay(camera.position, dir);
+  const point = camera.position.clone().addScaledVector(dir, hit.t);
+  const damage = BULLET_DAMAGE * state.mods.damage;
+
+  if (hit.ground) {
     effects.impactGround(point);
-  } else if (hitProj) {
-    hitProj.shootDown();
+  } else if (hit.proj) {
+    hit.proj.shootDown();
     state.score += 25;
     hud.showHit(true);
     hud.popup('+25 Rakete');
     audio.kill();
-  } else if (hitEnemy) {
-    const killed = hitEnemy.damage(BULLET_DAMAGE);
-    if (hitEnemy.armored) effects.impactMetal(point); else effects.impactFlesh(point);
+  } else if (hit.enemy) {
+    const killed = hit.enemy.damage(damage);
+    if (hit.enemy.armored) effects.impactMetal(point); else effects.impactFlesh(point);
     hud.showHit(killed);
-    if (killed) { audio.kill(); onKill(hitEnemy); } else audio.hit();
+    if (killed) { audio.kill(); onKill(hit.enemy); } else audio.hit();
   }
-  // jede zweite Kugel ist ein Leuchtspurgeschoss
-  if (shotNumber % 2 === 0) effects.tracer(muzzle, point, PLAYER_TRACER, 900, 18);
+
+  // Explosivmunition: kleiner Splitterradius um den Einschlag
+  const ex = state.mods.explosive;
+  if (ex && !hit.sky) {
+    effects.glow.spawn({ p: point.toArray(), v: [0, 0, 0], life: 0.1, s0: 1 + ex * 0.5, s1: 2 + ex, c0: [1, 0.75, 0.35] });
+    const r = 2 + ex;
+    for (const e of enemies) {
+      if (!e.alive || e === hit.enemy) continue;
+      if (e.center().distanceTo(point) < r && e.damage(damage * 0.4 * ex)) onKill(e);
+    }
+  }
+
+  // jede dritte Kugel ist ein Leuchtspurgeschoss
+  if (shotNumber % 3 === 0) effects.tracer(muzzle, point, PLAYER_TRACER, 900, 18);
+}
+
+// ---------------------------------------------------------------------------
+// Upgrades
+// ---------------------------------------------------------------------------
+function applyUpgrade(id) {
+  const oldMax = state.mods.maxHp;
+  if (id !== 'heal') state.levels[id] = (state.levels[id] || 0) + 1;
+  state.mods = computeMods(state.levels);
+  gun.applyMods(state.mods);
+  if (SPECIALS[id]) specials.levelUp(id);
+  if (id === 'armor' || id === 'heal') state.hp = state.mods.maxHp;
+  else state.hp = Math.min(state.hp + (state.mods.maxHp - oldMax), state.mods.maxHp);
 }
 
 // ---------------------------------------------------------------------------
@@ -254,6 +297,17 @@ function startWave() {
   audio.siren();
 }
 
+function waveCleared() {
+  state.hp = Math.min(state.mods.maxHp, state.hp + 30);
+  state.mode = 'upgrade';
+  input.fire = false;
+  input.zoom = false;
+  hud.clearMarkers();
+  hud.hideBanner();
+  audio.setMotor(0);
+  picker.open(state.levels, state.wave);
+}
+
 function updateWaves(dt) {
   if (state.waveBreak > 0) {
     state.waveBreak -= dt;
@@ -268,10 +322,7 @@ function updateWaves(dt) {
       state.spawnTimer = Math.max(1.6, 5 - state.wave * 0.3) * (0.7 + Math.random() * 0.6);
     }
   } else if (!enemies.some(e => e.alive && !e.escaping)) {
-    state.waveBreak = 5;
-    const before = state.hp;
-    state.hp = Math.min(100, state.hp + 30);
-    hud.showBanner(`Welle ${state.wave} abgewehrt`, `Panzerung +${Math.round(state.hp - before)}`, 4);
+    waveCleared();
   }
 }
 
@@ -294,10 +345,15 @@ function resetGame() {
   projectiles = [];
   effects.clear();
   hud.clearTransient();
+  specials.reset();
+  picker.close();
+  Object.assign(state, {
+    time: 0, hp: 100, lastHurt: -99, score: 0, kills: 0, wave: 0,
+    queue: [], spawnTimer: 0, waveBreak: 2, levels: {}, mods: computeMods({}),
+  });
+  gun.applyMods(state.mods);
   gun.reset();
-  Object.assign(state, { time: 0, hp: 100, lastHurt: -99, score: 0, kills: 0, wave: 0, queue: [], spawnTimer: 0, waveBreak: 2 });
-  view.yaw = 0;
-  view.pitch = 0.03;
+  Object.assign(view, { yaw: 0, pitch: 0.03, zoom: 0 });
 }
 
 function startGame() {
@@ -313,7 +369,8 @@ function startGame() {
 function pauseGame() {
   if (state.mode !== 'playing') return;
   state.mode = 'paused';
-  input.fire = false;
+  input.fire = input.zoom = false;
+  audio.setMotor(0);
   showScreen('pause');
 }
 
@@ -327,7 +384,9 @@ function resumeGame() {
 
 function gameOver() {
   state.mode = 'over';
-  input.fire = false;
+  input.fire = input.zoom = false;
+  audio.setMotor(0);
+  hud.clearMarkers();
   effects.explosion(new THREE.Vector3(0, EYE_HEIGHT - 2, 2), 1.5);
   effects.addTrauma(1);
   const best = Math.max(Number(storage.get('bollwerk.best', '0')) || 0, state.score);
@@ -381,14 +440,17 @@ document.addEventListener('pointerlockchange', () => {
 document.addEventListener('pointerlockerror', onLockError);
 
 canvas.addEventListener('mousedown', e => {
-  if (e.button !== 0) return;
-  if (state.mode === 'playing') {
-    if (!input.locked && !input.freeAim) requestLock();
-    input.fire = true;
-  }
+  if (state.mode !== 'playing') return;
+  if (!input.locked && !input.freeAim) requestLock();
+  if (e.button === 0) input.fire = true;
+  if (e.button === 2) input.zoom = true;
 });
-window.addEventListener('mouseup', e => { if (e.button === 0) input.fire = false; });
-window.addEventListener('blur', () => { input.fire = false; input.keys.clear(); });
+window.addEventListener('mouseup', e => {
+  if (e.button === 0) input.fire = false;
+  if (e.button === 2) input.zoom = false;
+});
+window.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('blur', () => { input.fire = input.zoom = false; input.keys.clear(); });
 
 document.addEventListener('mousemove', e => {
   input.cursor.x = e.clientX;
@@ -396,17 +458,25 @@ document.addEventListener('mousemove', e => {
   input.cursorInside = true;
   if (state.mode !== 'playing') return;
   if (input.locked) {
-    view.yaw -= e.movementX * BASE_SENS * sensitivity;
-    view.pitch -= e.movementY * BASE_SENS * sensitivity;
+    // gezoomt dreht man feiner
+    const sens = BASE_SENS * sensitivity * camera.fov / BASE_FOV;
+    view.yaw -= e.movementX * sens;
+    view.pitch -= e.movementY * sens;
   } else if (input.freeAim) {
     hud.setAimPosition(e.clientX, e.clientY);
   }
 });
 document.addEventListener('mouseleave', () => { input.cursorInside = false; });
 
+const SPECIAL_KEYS = { KeyQ: 'rocket', KeyF: 'missile', KeyE: 'strike' };
+
 window.addEventListener('keydown', e => {
+  if (state.mode === 'upgrade' && picker.handleKey(e.code)) return;
   input.keys.add(e.code);
-  if (e.code === 'KeyR' && state.mode === 'playing') gun.startReload();
+  if (state.mode === 'playing' && !e.repeat) {
+    if (e.code === 'KeyR') gun.startReload();
+    if (SPECIAL_KEYS[e.code]) specials.use(SPECIAL_KEYS[e.code], aimWorld);
+  }
   if (e.code === 'KeyM') document.getElementById('mute').textContent = audio.toggleMute() ? 'Ton aus' : '';
   if ((e.code === 'KeyP' || e.code === 'Escape') && input.freeAim) {
     if (state.mode === 'playing') pauseGame(); else if (state.mode === 'paused') resumeGame();
@@ -438,20 +508,22 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
   effects.setViewport(innerHeight, camera.fov);
+  hud.resize();
   if (!input.freeAim) hud.setAimPosition(innerWidth / 2, innerHeight / 2);
 });
 
 // ---------------------------------------------------------------------------
 // Spielschleife
 // ---------------------------------------------------------------------------
-const aimWorld = new THREE.Vector3();
-const aimCam = new THREE.Vector3();
+const aimWorld = new THREE.Vector3(0, 0, -1);
+const aimCam = new THREE.Vector3(0, 0, -1);
 const _qInv = new THREE.Quaternion();
 gun.onShot = fireBullet;
 
 function handleTurning(dt) {
   const k = input.keys;
-  const turn = 1.9 * dt, tilt = 1.0 * dt;
+  const zoomFactor = camera.fov / BASE_FOV;
+  const turn = 1.9 * dt * zoomFactor, tilt = 1.0 * dt * zoomFactor;
   if (k.has('KeyA') || k.has('ArrowLeft')) view.yaw += turn;
   if (k.has('KeyD') || k.has('ArrowRight')) view.yaw -= turn;
   if (k.has('KeyW') || k.has('ArrowUp')) view.pitch += tilt;
@@ -461,14 +533,25 @@ function handleTurning(dt) {
     const nx = input.cursor.x / innerWidth * 2 - 1;
     const ny = -(input.cursor.y / innerHeight * 2 - 1);
     const edge = (v, start) => Math.sign(v) * Math.max(0, (Math.abs(v) - start) / (1 - start)) ** 1.5;
-    view.yaw -= edge(nx, 0.55) * 2.6 * sensitivity * dt;
-    view.pitch += edge(ny, 0.65) * 1.2 * sensitivity * dt;
+    view.yaw -= edge(nx, 0.55) * 2.6 * sensitivity * zoomFactor * dt;
+    view.pitch += edge(ny, 0.65) * 1.2 * sensitivity * zoomFactor * dt;
   }
 
   const kick = gun.takeKick();
-  view.pitch += kick.pitch;
-  view.yaw += kick.yaw;
+  view.pitch += kick.pitch * zoomFactor;
+  view.yaw += kick.yaw * zoomFactor;
   view.pitch = THREE.MathUtils.clamp(view.pitch, PITCH_MIN, PITCH_MAX);
+}
+
+function updateZoom(dt) {
+  const want = input.zoom && !gun.reloading ? 1 : 0;
+  view.zoom += (want - view.zoom) * Math.min(1, dt * 12);
+  const fov = BASE_FOV / (1 + (state.mods.zoom - 1) * view.zoom);
+  if (Math.abs(fov - camera.fov) > 0.01) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+    effects.setViewport(innerHeight, fov);
+  }
 }
 
 function applyCamera() {
@@ -491,11 +574,13 @@ function computeAim() {
 function update(dt) {
   state.time += dt;
   handleTurning(dt);
+  updateZoom(dt);
   applyCamera();
   computeAim();
 
   for (const e of enemies) if (e.alive) e.updateSpheres();
-  gun.update(dt, input.fire, aimWorld, aimCam);
+  gun.update(dt, input.fire, aimWorld, aimCam, view.zoom);
+  specials.update(dt);
 
   updateWaves(dt);
   for (const e of enemies) e.update(dt);
@@ -503,11 +588,17 @@ function update(dt) {
   for (const p of projectiles) if (!p.dead) p.update(dt);
   projectiles = projectiles.filter(p => !p.dead);
 
-  if (state.time - state.lastHurt > 5 && state.hp < 100) state.hp = Math.min(100, state.hp + 2.5 * dt);
+  const m = state.mods;
+  if (state.time - state.lastHurt > m.regenDelay && state.hp < m.maxHp) {
+    state.hp = Math.min(m.maxHp, state.hp + m.regenRate * dt);
+  }
 
   hud.setStats(state);
-  hud.setHealth(state.hp);
+  hud.setHealth(state.hp, m.maxHp);
   hud.setWeapon(gun);
+  hud.setSpecials(specials, SPECIALS);
+  hud.setScope(view.zoom, view.zoom > 0.5 ? traceRay(camera.position, aimWorld).t : null);
+  hud.drawMarkers(enemies, camera);
   const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * camera.aspect);
   hud.drawRadar(enemies, projectiles, view.yaw, hfov);
 }
@@ -520,15 +611,18 @@ function frame(now) {
 
   if (state.mode === 'playing') {
     update(dt);
+  } else if (state.mode === 'paused') {
+    applyCamera();
   } else {
-    if (state.mode === 'menu') view.yaw += dt * 0.06; // langsamer Rundblick im Menü
-    if (state.mode !== 'paused') {
-      applyCamera();
-      gun.update(dt, false, aimWorld.set(0, 0, -1).applyQuaternion(camera.quaternion), aimCam.set(0, 0, -1));
+    // Menü, Upgrade-Auswahl und Spielende: Welt läuft optisch weiter
+    if (state.mode === 'menu') view.yaw += dt * 0.06; // langsamer Rundblick
+    view.zoom = 0;
+    updateZoom(1);
+    applyCamera();
+    gun.update(dt, false, aimWorld.set(0, 0, -1).applyQuaternion(camera.quaternion), aimCam.set(0, 0, -1), 0);
+    if (state.mode !== 'upgrade') {
       for (const e of enemies) e.update(dt);
       for (const p of projectiles) if (!p.dead) p.update(dt);
-    } else {
-      applyCamera();
     }
   }
   if (state.mode !== 'paused') effects.update(dt);
@@ -538,7 +632,10 @@ function frame(now) {
 
 // Testzugang: bollwerk.html?debug stellt Spielinterna in der Browser-Konsole bereit
 if (new URLSearchParams(location.search).has('debug')) {
-  window.bollwerk = { game, state, view, get enemies() { return enemies; }, get projectiles() { return projectiles; }, startGame };
+  window.bollwerk = {
+    game, state, view, gun, specials, applyUpgrade, startGame,
+    get enemies() { return enemies; }, get projectiles() { return projectiles; },
+  };
 }
 
 updateBestOnMenu();

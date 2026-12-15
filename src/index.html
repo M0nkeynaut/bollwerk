@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bollwerk</title>
-<meta name="claude:search" content="Ein 3D-Ego-Shooter im Browser: Man steht auf einem Wachturm in einer Wüstenlandschaft hinter einem schweren Maschinengewehr, dreht sich im Kreis und wehrt Wellen von Soldaten, Jeeps, Lastwagen, Panzern, Hubschraubern und Kampfjets ab. Mit Nachladen, Überhitzung, Radar und Explosionen in Abendstimmung. Turmverteidigung, Geschützturm-Spiel, Arcade-Shooter.">
+<meta name="claude:search" content="Ein 3D-Ego-Shooter im Browser: Man steht auf einem Wachturm in einer Wüstenlandschaft hinter einer Gatling, dreht sich im Kreis und wehrt Wellen von Soldaten, Jeeps, Lastwagen, Panzern, Hubschraubern und Kampfjets ab. Mit Nachladen, Zoom, Upgrades wie Panzerfaust, Lenkrakete und Artillerie, Radar und Explosionen in Abendstimmung. Turmverteidigung, Geschützturm-Spiel, Arcade-Shooter.">
 <style>
   :root {
     --amber: #ffb347;
@@ -90,6 +90,29 @@
   .indicator::before { content: ""; position: absolute; left: 10px; top: -190px; width: 60px; height: 22px;
     background: radial-gradient(ellipse at 50% 100%, rgba(255, 40, 20, 0.95), rgba(255, 40, 20, 0) 70%); }
   @keyframes fadeout { to { opacity: 0; } }
+  #marks { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #scope { position: absolute; inset: 0; opacity: 0; --x: 50%; --y: 50%;
+    background: radial-gradient(circle at var(--x) var(--y), rgba(0,0,0,0) 34vmin, rgba(0,0,0,0.92) 36vmin); }
+  #reticle { position: absolute; left: var(--x); top: var(--y); }
+  #reticle::before, #reticle::after { content: ""; position: absolute; background: rgba(0,0,0,0.6); }
+  #reticle::before { left: 0; top: -34vmin; width: 1px; height: 68vmin; }
+  #reticle::after { top: 0; left: -34vmin; height: 1px; width: 68vmin; }
+  #range { position: absolute; left: 0; top: 40px; transform: translateX(-50%); color: var(--amber);
+    font-size: 16px; letter-spacing: 0.1em; text-shadow: 0 1px 3px #000; font-variant-numeric: tabular-nums; }
+  #message { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); font-size: 18px; color: #fff;
+    text-shadow: 0 1px 4px #000; opacity: 0; transition: opacity 0.3s; }
+  #message.show { opacity: 1; }
+  #specials { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; gap: 10px; }
+  .slot { display: flex; gap: 10px; align-items: center; background: var(--panel); border: 1px solid rgba(255,179,71,0.25);
+    padding: 8px 12px; min-width: 150px; opacity: 0.6; }
+  .slot.ready { opacity: 1; border-color: rgba(255,179,71,0.6); }
+  .slot kbd { font-family: var(--font); font-size: 18px; font-weight: 700; color: #1a1208; background: var(--amber);
+    border-radius: 2px; padding: 2px 9px; }
+  .slot span { font-size: 13px; letter-spacing: 0.05em; }
+  .pips { display: flex; gap: 4px; margin: 4px 0; }
+  .pips i { width: 14px; height: 6px; background: rgba(255,255,255,0.15); }
+  .pips i.on { background: var(--amber); }
+  .slot .bar { height: 3px; margin-top: 0; }
   #mute { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); color: var(--amber-dim); font-size: 13px; letter-spacing: 0.1em; }
 
   /* ---------- Bildschirme ---------- */
@@ -112,12 +135,28 @@
   .results { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 26px 0 30px; }
   .results .value { font-size: 34px; font-weight: 700; }
   #pause { cursor: pointer; }
+  #upgrades .card { width: min(980px, 94vw); }
+  #upgrades h2 { margin: 0 0 4px; font-size: 40px; letter-spacing: 0.12em; text-transform: uppercase; }
+  #cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 24px; }
+  .card-up { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left;
+    background: rgba(18, 20, 17, 0.88); border: 1px solid rgba(255, 179, 71, 0.35); color: #f3e6d0; padding: 20px 18px 18px;
+    font-size: 15px; letter-spacing: 0; text-transform: none; box-shadow: none; border-radius: 3px; cursor: pointer; }
+  .card-up:hover { background: rgba(40, 34, 22, 0.95); border-color: var(--amber); }
+  .card-up .key { position: absolute; right: 14px; top: 14px; font-size: 22px; font-weight: 700; color: #1a1208;
+    background: var(--amber); padding: 0 10px; border-radius: 2px; }
+  .card-up .group { font-size: 12px; letter-spacing: 0.15em; text-transform: uppercase; color: var(--amber-dim); }
+  .card-up.group-waffe .group { color: #ff7a3d; }
+  .card-up strong { font-size: 21px; }
+  .card-up .level { font-size: 13px; color: var(--amber); }
+  .card-up p { margin: 4px 0 0; line-height: 1.4; color: #d8c8ad; }
 </style>
 </head>
 <body>
 <div id="game"></div>
 
 <div id="hud" class="hidden">
+  <canvas id="marks"></canvas>
+  <div id="scope"><div id="reticle"><div id="range"></div></div></div>
   <div id="vignette"></div>
   <div id="indicators"></div>
   <div id="aim">
@@ -138,23 +177,35 @@
     <div class="bar"><div id="hp-bar" style="width:100%"></div></div>
   </div>
   <div id="ammo-panel" class="panel">
-    <div class="label">Schweres MG</div>
-    <div id="ammo-row"><span id="ammo">150</span><span class="reserve">/ ∞</span></div>
+    <div class="label">Gatling</div>
+    <div id="ammo-row"><span id="ammo">300</span><span class="reserve">/ ∞</span></div>
     <div class="bar"><div id="ammo-bar" style="width:100%"></div></div>
     <div class="bar" id="heat"><div id="heat-bar" style="width:0%"></div></div>
     <div id="reload-hint"></div>
   </div>
+  <div id="specials"></div>
+  <div id="message"></div>
   <div id="mute"></div>
+</div>
+
+<div id="upgrades" class="overlay hidden">
+  <div class="card">
+    <h2 id="upgrades-title">Welle abgewehrt</h2>
+    <p class="tagline">Wähle ein Upgrade – Taste 1, 2 oder 3 (oder Esc und anklicken)</p>
+    <div id="cards"></div>
+  </div>
 </div>
 
 <div id="menu" class="overlay">
   <div class="card">
     <h1>BOLLWERK</h1>
-    <p class="tagline">Ein Turm · Ein MG · Halte die Stellung</p>
+    <p class="tagline">Ein Turm · Eine Gatling · Halte die Stellung</p>
     <div class="controls">
       <kbd>Maus</kbd><span>Drehen und zielen</span>
-      <kbd>Linke Maustaste</kbd><span>Feuer (Leertaste geht auch)</span>
+      <kbd>Linke Maustaste</kbd><span>Feuer, die Läufe drehen erst hoch (Leertaste geht auch)</span>
+      <kbd>Rechte Maustaste</kbd><span>Zoom mit Zielfernrohr</span>
       <kbd>R</kbd><span>Nachladen – Munition ist unendlich, der Gurt nicht</span>
+      <kbd>Q / F / E</kbd><span>Panzerfaust, Lenkrakete, Artillerie (nach Upgrade)</span>
       <kbd>A / D</kbd><span>Drehen mit der Tastatur</span>
       <kbd>Esc</kbd><span>Pause</span>
       <kbd>M</kbd><span>Ton an / aus</span>

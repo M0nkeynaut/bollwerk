@@ -26,6 +26,22 @@ export class GameAudio {
     this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const data = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+
+    // Dauerton des Gatling-Motors, Lautstärke und Tonhöhe folgen der Drehzahl
+    this.motorOsc = this.ctx.createOscillator();
+    this.motorOsc.type = 'sawtooth';
+    this.motorOsc.frequency.value = 40;
+    this.motorGain = this.ctx.createGain();
+    this.motorGain.gain.value = 0;
+    this.motorOsc.connect(this.filter('lowpass', 900)).connect(this.motorGain).connect(this.master);
+    this.motorOsc.start();
+  }
+
+  setMotor(spin) {
+    if (!this.ctx) return;
+    const t = this.now;
+    this.motorOsc.frequency.setTargetAtTime(45 + spin * 260, t, 0.05);
+    this.motorGain.gain.setTargetAtTime(spin * 0.09, t, 0.05);
   }
 
   toggleMute() {
@@ -84,6 +100,46 @@ export class GameAudio {
     this.noise(t, 0.3).connect(lp).connect(this.envelope(t, 0.9, 0.002, 0.2)).connect(this.master);
     this.noise(t, 0.05).connect(this.filter('highpass', 2500)).connect(this.envelope(t, 0.35, 0.001, 0.03)).connect(this.master);
     this.tone(t, 'sine', 150, 38, 0.14, 0.9);
+  }
+
+  // kürzer und leichter als ein einzelner MG-Schuss, weil sehr viele kommen
+  gatlingShot() {
+    if (!this.ctx) return;
+    const t = this.now;
+    const lp = this.filter('lowpass', 4500);
+    lp.frequency.setValueAtTime(4500, t);
+    lp.frequency.exponentialRampToValueAtTime(500, t + 0.07);
+    this.noise(t, 0.12).connect(lp).connect(this.envelope(t, 0.7, 0.002, 0.08)).connect(this.master);
+    this.tone(t, 'sine', 130, 45, 0.07, 0.55);
+  }
+
+  playerRocket() {
+    if (!this.ctx) return;
+    const t = this.now;
+    this.noise(t, 0.4).connect(this.filter('lowpass', 900)).connect(this.envelope(t, 1.1, 0.005, 0.35)).connect(this.master);
+    const bp = this.filter('bandpass', 700, 1);
+    bp.frequency.setValueAtTime(1500, t);
+    bp.frequency.exponentialRampToValueAtTime(400, t + 1.2);
+    this.noise(t, 1.3).connect(bp).connect(this.envelope(t, 0.6, 0.02, 1.2)).connect(this.master);
+  }
+
+  whistle(delay) {
+    if (!this.ctx) return;
+    const t = this.now + Math.max(0, delay - 1.1);
+    const o = this.ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(1700, t);
+    o.frequency.exponentialRampToValueAtTime(500, t + 1.1);
+    o.connect(this.envelope(t, 0.07, 0.2, 0.9)).connect(this.master);
+    o.start(t);
+    o.stop(t + 1.2);
+  }
+
+  radio() {
+    if (!this.ctx) return;
+    const t = this.now;
+    this.noise(t, 0.25).connect(this.filter('bandpass', 1800, 2)).connect(this.envelope(t, 0.25, 0.01, 0.2)).connect(this.master);
+    this.tone(t + 0.05, 'square', 1000, 1000, 0.08, 0.06);
   }
 
   explosion(dist, size = 1) {

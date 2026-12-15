@@ -51,6 +51,8 @@ class Enemy {
     this.kind = cfg.kind;
     this.name = cfg.name;
     this.hp = cfg.hp;
+    this.maxHp = cfg.hp;
+    this.scale = cfg.scale ?? 1; // Modelle sind grösser als echt, damit man sie auf Distanz gut sieht
     this.score = cfg.score;
     this.air = !!cfg.air;
     this.armored = !!cfg.armored;
@@ -62,6 +64,7 @@ class Enemy {
     this.spheres = [];
     this.mesh = new THREE.Group();
     this.mesh.rotation.order = 'YXZ';
+    this.mesh.scale.setScalar(this.scale);
     game.scene.add(this.mesh);
   }
 
@@ -69,7 +72,7 @@ class Enemy {
   distance() { return Math.hypot(this.pos.x, this.pos.z); }
 
   addSphere(x, y, z, r) {
-    this.spheres.push({ local: new THREE.Vector3(x, y, z), world: new THREE.Vector3(), r });
+    this.spheres.push({ local: new THREE.Vector3(x, y, z), world: new THREE.Vector3(), r: r * this.scale });
   }
 
   updateSpheres() {
@@ -147,7 +150,7 @@ class Enemy {
 // ---------------------------------------------------------------------------
 export class Soldier extends Enemy {
   constructor(game, x, z) {
-    super(game, { kind: 'soldier', name: 'Soldat', hp: 30, score: 10 });
+    super(game, { kind: 'soldier', name: 'Soldat', hp: 30, score: 10, scale: 1.6 });
     const g = this.mesh;
     this.legs = [];
     for (const side of [-1, 1]) {
@@ -229,7 +232,7 @@ export class Soldier extends Enemy {
 // ---------------------------------------------------------------------------
 export class Jeep extends Enemy {
   constructor(game, x, z) {
-    super(game, { kind: 'jeep', name: 'Jeep', hp: 220, score: 50, armored: true });
+    super(game, { kind: 'jeep', name: 'Jeep', hp: 220, score: 50, armored: true, scale: 1.3 });
     const g = this.mesh;
     part(g, GEO.box, MAT.sand, [2.0, 0.65, 4.2], [0, 0.95, 0]);
     part(g, GEO.box, MAT.sandDark, [1.9, 0.25, 1.5], [0, 1.38, 1.25]);
@@ -301,7 +304,7 @@ export class Jeep extends Enemy {
 // ---------------------------------------------------------------------------
 export class Truck extends Enemy {
   constructor(game, x, z) {
-    super(game, { kind: 'truck', name: 'Lastwagen', hp: 450, score: 80, armored: true });
+    super(game, { kind: 'truck', name: 'Lastwagen', hp: 450, score: 80, armored: true, scale: 1.25 });
     const g = this.mesh;
     part(g, GEO.box, MAT.metal, [2.1, 0.3, 6.4], [0, 0.8, 0]);
     part(g, GEO.box, MAT.sand, [2.3, 1.5, 1.8], [0, 1.7, 2.3]);
@@ -366,7 +369,7 @@ export class Truck extends Enemy {
 // ---------------------------------------------------------------------------
 export class Tank extends Enemy {
   constructor(game, x, z) {
-    super(game, { kind: 'tank', name: 'Panzer', hp: 1600, score: 300, armored: true });
+    super(game, { kind: 'tank', name: 'Panzer', hp: 1600, score: 300, armored: true, scale: 1.3 });
     const g = this.mesh;
     part(g, GEO.box, MAT.olive, [3.1, 1.0, 6.0], [0, 1.05, 0]);
     part(g, GEO.box, MAT.olive, [3.1, 0.7, 1.2], [0, 1.0, 3.2], [0.7, 0, 0]);
@@ -436,7 +439,7 @@ export class Tank extends Enemy {
 // ---------------------------------------------------------------------------
 export class Heli extends Enemy {
   constructor(game, x, z) {
-    super(game, { kind: 'heli', name: 'Hubschrauber', hp: 800, score: 250, air: true, armored: true });
+    super(game, { kind: 'heli', name: 'Hubschrauber', hp: 800, score: 250, air: true, armored: true, scale: 1.4 });
     const g = this.mesh;
     part(g, GEO.box, MAT.grey, [1.8, 1.7, 3.8], [0, 0, 0]);
     part(g, GEO.box, MAT.grey, [1.4, 1.2, 1.4], [0, -0.2, 2.4]);
@@ -545,8 +548,8 @@ export class Heli extends Enemy {
       this.mesh.rotation.y += 3.5 * dt;
       this.mesh.rotation.z += 0.3 * dt;
       const ground = heightAt(p.x, p.z);
-      if (p.y <= ground + 1.2) {
-        p.y = ground + 1.2;
+      if (p.y <= ground + 1.2 * this.scale) {
+        p.y = ground + 1.2 * this.scale;
         this.mesh.rotation.x = 0.15;
         this.mesh.rotation.z = 0.5;
         this.state = 'wreck';
@@ -566,7 +569,7 @@ export class Heli extends Enemy {
 // ---------------------------------------------------------------------------
 export class Plane extends Enemy {
   constructor(game) {
-    super(game, { kind: 'plane', name: 'Kampfflugzeug', hp: 350, score: 200, air: true, armored: true });
+    super(game, { kind: 'plane', name: 'Kampfjet', hp: 350, score: 200, air: true, armored: true, scale: 1.4 });
     const g = this.mesh;
     part(g, GEO.cyl, MAT.greyDark, [0.75, 9, 0.75], [0, 0, 0], [Math.PI / 2, 0, 0]);
     part(g, GEO.cone, MAT.greyDark, [0.75, 2, 0.75], [0, 0, 5.5], [Math.PI / 2, 0, 0]);

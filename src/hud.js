@@ -1,3 +1,5 @@
+import * as THREE from 'three';
+
 // Anzeige über dem Spielbild: Punkte, Welle, Panzerung, Munition, Radar,
 // Trefferanzeige, Schadensrichtung, Meldungen.
 const RADAR_RANGE = 550; // Meter
@@ -36,6 +38,14 @@ export class Hud {
     this.indicators = $('indicators');
     this.radar = $('radar');
     this.rctx = this.radar.getContext('2d');
+    this.scope = $('scope');
+    this.marks = $('marks');
+    this.mctx = this.marks.getContext('2d');
+    this.range = $('range');
+    this.specials = $('specials');
+    this.msg = $('message');
+    this.msgTimer = 0;
+    this.resize();
     this.bannerTimer = 0;
     this.hurtLevel = 0;
     this.lastAmmo = -1;
@@ -46,6 +56,8 @@ export class Hud {
   setAimPosition(x, y) {
     this.aim.style.left = `${x}px`;
     this.aim.style.top = `${y}px`;
+    this.scope.style.setProperty('--x', `${x}px`);
+    this.scope.style.setProperty('--y', `${y}px`);
   }
 
   setStats({ score, wave, kills }) {
@@ -54,13 +66,81 @@ export class Hud {
     this.kills.textContent = kills;
   }
 
-  setHealth(hp) {
-    const v = Math.max(0, Math.round(hp));
-    this.hpBar.style.width = `${v}%`;
-    this.hpText.textContent = v;
-    this.hpBar.classList.toggle('low', v <= 30);
-    this.root.classList.toggle('critical', v <= 25);
+  resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.marks.width = Math.round(innerWidth * dpr);
+    this.marks.height = Math.round(innerHeight * dpr);
+    this.mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
+
+  setHealth(hp, max) {
+    const v = Math.max(0, Math.round(hp));
+    const frac = v / max;
+    this.hpBar.style.width = `${frac * 100}%`;
+    this.hpText.textContent = v;
+    this.hpBar.classList.toggle('low', frac <= 0.3);
+    this.root.classList.toggle('critical', frac <= 0.25);
+  }
+
+  message(text) {
+    this.msg.textContent = text;
+    this.msg.classList.add('show');
+    this.msgTimer = 1.8;
+  }
+
+  // Zielfernrohr: zoom 0..1, distance in Metern oder null
+  setScope(zoom, distance) {
+    this.scope.style.opacity = zoom;
+    this.range.textContent = zoom > 0.5 ? (distance ? `${Math.round(distance)} m` : '– – –') : '';
+  }
+
+  // Leiste der Spezialwaffen; specials ist die Specials-Instanz, defs die Beschreibung (SPECIALS)
+  setSpecials(specials, defs) {
+    const html = Object.entries(specials.slots).filter(([, s]) => s.level).map(([id, s]) => {
+      const max = specials.maxCharges(id);
+      const pips = Array.from({ length: max }, (_, i) => `<i class="${i < s.charges ? 'on' : ''}"></i>`).join('');
+      const progress = s.charges < max ? s.timer / specials.rechargeTime(id) : 1;
+      return `<div class="slot ${s.charges ? 'ready' : ''}"><kbd>${defs[id].key}</kbd><div><span>${defs[id].name}</span>`
+        + `<div class="pips">${pips}</div><div class="bar"><div style="width:${progress * 100}%"></div></div></div></div>`;
+    }).join('');
+    if (html !== this.lastSpecials) {
+      this.specials.innerHTML = html;
+      this.lastSpecials = html;
+    }
+  }
+
+  // Markierungen über den Gegnern, bei angeschlagenen Fahrzeugen mit Lebensbalken
+  drawMarkers(enemies, camera) {
+    const ctx = this.mctx, W = innerWidth, H = innerHeight;
+    ctx.clearRect(0, 0, W, H);
+    const v = new THREE.Vector3();
+    for (const e of enemies) {
+      if (!e.alive) continue;
+      v.copy(e.pos);
+      v.y += (e.air ? 3 : e.kind === 'soldier' ? 2.3 : 3.2) * e.scale;
+      const dist = v.distanceTo(camera.position);
+      v.project(camera);
+      if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) continue;
+      const x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H - 6;
+      const s = e.kind === 'soldier' ? 5 : 7;
+      ctx.globalAlpha = dist < 40 ? 0.35 : 0.9;
+      ctx.fillStyle = e.air ? '#62d6ff' : '#ff5a3c';
+      ctx.beginPath();
+      ctx.moveTo(x - s, y - s * 1.3); ctx.lineTo(x + s, y - s * 1.3); ctx.lineTo(x, y);
+      ctx.closePath();
+      ctx.fill();
+      if (e.kind !== 'soldier' && e.hp < e.maxHp) {
+        const w = 34, frac = Math.max(0, e.hp / e.maxHp);
+        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+        ctx.fillRect(x - w / 2 - 1, y - s * 1.3 - 9, w + 2, 5);
+        ctx.fillStyle = frac > 0.35 ? '#ffb347' : '#ff4b3a';
+        ctx.fillRect(x - w / 2, y - s * 1.3 - 8, w * frac, 3);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  clearMarkers() { this.mctx.clearRect(0, 0, innerWidth, innerHeight); }
 
   setWeapon(gun) {
     if (gun.ammo !== this.lastAmmo) {
@@ -110,6 +190,11 @@ export class Hud {
     this.bannerTimer = seconds;
   }
 
+  hideBanner() {
+    this.banner.classList.remove('show');
+    this.bannerTimer = 0;
+  }
+
   // angle: Richtung der Gefahr relativ zur Blickrichtung (0 = vorne, im Uhrzeigersinn)
   hurt(angle, amount) {
     this.hurtLevel = Math.min(1, this.hurtLevel + amount / 25);
@@ -125,6 +210,10 @@ export class Hud {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) this.banner.classList.remove('show');
     }
+    if (this.msgTimer > 0) {
+      this.msgTimer -= dt;
+      if (this.msgTimer <= 0) this.msg.classList.remove('show');
+    }
     this.hurtLevel = Math.max(0, this.hurtLevel - dt * 1.2);
     this.vignette.style.opacity = this.hurtLevel;
   }
@@ -134,6 +223,10 @@ export class Hud {
     this.indicators.innerHTML = '';
     this.popups.innerHTML = '';
     this.banner.classList.remove('show');
+    this.msg.classList.remove('show');
+    this.specials.innerHTML = '';
+    this.lastSpecials = '';
+    this.clearMarkers();
     this.hurtLevel = 0;
   }
 

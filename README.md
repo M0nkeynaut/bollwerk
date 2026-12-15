@@ -1,6 +1,6 @@
 # Bollwerk
 
-Ein Ego-Shooter im Browser: Du stehst auf einem Wachturm hinter einem schweren Maschinengewehr und hältst die Stellung gegen Welle um Welle von Gegnern. Laufen gibt es nicht, du drehst dich nur im Kreis und schiesst.
+Ein Ego-Shooter im Browser: Du stehst auf einem Wachturm hinter einer Gatling und hältst die Stellung gegen Welle um Welle von Gegnern. Laufen gibt es nicht, du drehst dich nur im Kreis und schiesst.
 
 > **Dieses Projekt ist vibe-codet.** Der gesamte Code wurde von der KI Claudet (Anthropic) geschrieben. M0nkeynaut hat die Anforderungen formuliert, die Ergebnisse ausprobiert und über die nächsten Schritte entschieden.
 
@@ -8,8 +8,14 @@ Mitwirkende: [M0nkeynaut](https://github.com/M0nkeynaut) und Claudet (Anthropic,
 
 ## Was das Spiel kann
 
-- **Schweres MG** mit 150 Schuss pro Gurt, unendlich Nachschub. Nachladen mit `R` oder automatisch, wenn der Gurt leer ist (2,6 Sekunden).
-- **Überhitzung:** Bei Dauerfeuer glüht der Lauf und die Streuung wird grösser.
+- **Gatling** mit sechs rotierenden Läufen: Sie drehen erst hoch, dann feuert sie 22 Schuss pro Sekunde. 300 Schuss pro Gurt, unendlich Nachschub. Nachladen mit `R` oder automatisch, wenn der Gurt leer ist (3 Sekunden).
+- **Überhitzung:** Bei Dauerfeuer glühen die Läufe und die Streuung wird grösser.
+- **Zoom:** Rechte Maustaste blendet ein Zielfernrohr mit Entfernungsmesser ein. Gezoomt dreht man feiner.
+- **Upgrades:** Nach jeder Welle wählt man eine von drei Karten (Taste 1/2/3 oder anklicken). Solange man noch keine Spezialwaffe hat, ist immer eine dabei.
+  - Spezialwaffen: Panzerfaust (`Q`), Flugabwehr-Lenkrakete (`F`, sucht sich das Ziel nahe am Fadenkreuz) und Artillerieschlag (`E`, auf die Stelle am Boden, auf die man zielt). Sie laden sich von selbst wieder auf. Weitere Stufen bringen mehr Ladungen und kürzere Wartezeit.
+  - Gatling: Panzerbrechende Munition, Explosivmunition, grösserer Gurt, Schnellladen, Laufkühlung, stärkerer Motor, besseres Zielfernrohr.
+  - Turm: Panzerplatten, Reaktivpanzerung, Reparaturtrupp, Feldreparatur.
+- **Gut sichtbare Gegner:** Die Modelle sind grösser als echt. Über jedem Gegner sitzt eine Markierung (rot am Boden, blau in der Luft), angeschlagene Fahrzeuge zeigen einen Lebensbalken.
 - **Gegner:** Soldaten (manche mit Raketenwerfer), Jeeps mit MG-Schützen, Lastwagen, die Soldaten absetzen, Panzer, Hubschrauber mit Raketen und Kampfjets im Tiefflug.
 - **Raketen abschiessen:** Anfliegende Raketen können im Flug getroffen werden (+25 Punkte).
 - **Wellen:** Jede Welle bringt mehr und schwerere Gegner. Nach jeder Welle gibt es 30 Punkte Panzerung zurück, ausserdem regeneriert sie langsam, wenn man 5 Sekunden nicht getroffen wird.
@@ -23,7 +29,10 @@ Mitwirkende: [M0nkeynaut](https://github.com/M0nkeynaut) und Claudet (Anthropic,
 |---|---|
 | Maus | Drehen und zielen |
 | Linke Maustaste / Leertaste | Feuer |
+| Rechte Maustaste | Zoom |
 | `R` | Nachladen |
+| `Q` / `F` / `E` | Panzerfaust / Lenkrakete / Artillerie (nach Upgrade) |
+| `1` / `2` / `3` | Upgrade wählen |
 | `A` / `D`, Pfeiltasten | Drehen mit der Tastatur |
 | `Esc` | Pause |
 | `M` | Ton an/aus |
@@ -46,12 +55,14 @@ Kann der Browser die Maus nicht fangen (zum Beispiel wenn das Spiel in einer and
 | Datei | Inhalt |
 |---|---|
 | `src/main.js` | Spielschleife, Eingabe, Wellen, Trefferprüfung |
-| `src/weapon.js` | Das MG: Modell, Feuern, Rückstoss, Hitze, Nachladen |
+| `src/weapon.js` | Die Gatling: Modell, Hochdrehen, Feuern, Rückstoss, Hitze, Nachladen |
+| `src/specials.js` | Spezialwaffen: Panzerfaust, Lenkrakete, Artillerie |
+| `src/upgrades.js` | Upgrade-Karten, ihre Wirkung und die Auswahl |
 | `src/enemies.js` | Alle Gegnertypen und ihre Geschosse |
 | `src/effects.js` | Partikel, Leuchtspuren, Explosionen, Trümmer, Hülsen |
 | `src/world.js` | Gelände, Himmel, Licht, Turm, Dekoration |
 | `src/audio.js` | Erzeugte Geräusche (Web Audio) |
-| `src/hud.js` | Anzeigen und Radar |
+| `src/hud.js` | Anzeigen, Radar, Zielmarkierungen, Zielfernrohr |
 | `src/index.html` | Oberfläche und Stil |
 | `build.mjs` | Baut `dist/bollwerk.html` |
 
